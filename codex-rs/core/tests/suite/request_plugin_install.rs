@@ -24,6 +24,7 @@ use serde_json::Value;
 const TOOL_SEARCH_TOOL_NAME: &str = "tool_search";
 const LIST_AVAILABLE_PLUGINS_TO_INSTALL_TOOL_NAME: &str = "list_available_plugins_to_install";
 const REQUEST_PLUGIN_INSTALL_TOOL_NAME: &str = "request_plugin_install";
+const REQUEST_PLUGIN_INSTALLS_TOOL_NAME: &str = "request_plugin_installs";
 const DISCOVERABLE_GMAIL_ID: &str = "connector_68df038e0ba48191908c8434991bbac2";
 
 fn tool_names(body: &Value) -> Vec<String> {
@@ -149,8 +150,14 @@ async fn request_plugin_install_is_available_without_search_tool_after_discovery
     assert!(
         tools
             .iter()
+            .any(|name| name == REQUEST_PLUGIN_INSTALLS_TOOL_NAME),
+        "tools list should include {REQUEST_PLUGIN_INSTALLS_TOOL_NAME}: {tools:?}"
+    );
+    assert!(
+        !tools
+            .iter()
             .any(|name| name == REQUEST_PLUGIN_INSTALL_TOOL_NAME),
-        "tools list should include {REQUEST_PLUGIN_INSTALL_TOOL_NAME}: {tools:?}"
+        "tools list should hide legacy {REQUEST_PLUGIN_INSTALL_TOOL_NAME}: {tools:?}"
     );
 
     let list_description =
@@ -167,7 +174,7 @@ async fn request_plugin_install_is_available_without_search_tool_after_discovery
     ));
 
     let description =
-        function_tool_description(&body, REQUEST_PLUGIN_INSTALL_TOOL_NAME).expect("description");
+        function_tool_description(&body, REQUEST_PLUGIN_INSTALLS_TOOL_NAME).expect("description");
     assert!(description.contains(
         "Use this tool only after `list_available_plugins_to_install` returns one or more plugins or connectors that exactly match the user's explicit request."
     ));
@@ -179,32 +186,24 @@ async fn request_plugin_install_is_available_without_search_tool_after_discovery
     assert!(!description.contains("tool_search fails to find a good match"));
 
     let parameters =
-        function_tool_parameters(&body, REQUEST_PLUGIN_INSTALL_TOOL_NAME).expect("parameters");
-    let variants = parameters
-        .get("oneOf")
-        .and_then(Value::as_array)
-        .expect("request_plugin_install should expose oneOf parameters");
-    assert_eq!(variants.len(), 2);
-    assert!(variants.iter().any(|variant| {
-        variant.pointer("/properties/entries").is_some()
-            && variant.pointer("/properties/categories").is_none()
-    }));
-    assert!(variants.iter().any(|variant| {
-        variant.pointer("/properties/categories").is_some()
-            && variant.pointer("/properties/entries").is_none()
-    }));
-    assert!(variants.iter().all(|variant| {
-        variant.pointer("/properties/suggest_reason").is_none()
-            && variant.pointer("/properties/title").is_none()
-    }));
-    assert!(variants.iter().all(|variant| {
-        variant
+        function_tool_parameters(&body, REQUEST_PLUGIN_INSTALLS_TOOL_NAME).expect("parameters");
+    assert_eq!(
+        parameters.get("type").and_then(Value::as_str),
+        Some("object")
+    );
+    assert!(parameters.pointer("/properties/entries").is_some());
+    assert!(parameters.pointer("/properties/categories").is_some());
+    assert!(parameters.pointer("/properties/suggest_reason").is_none());
+    assert!(
+        parameters
             .pointer("/properties/entries/items/properties/tool_name")
             .is_none()
-            && variant
-                .pointer("/properties/entries/items/properties/description")
-                .is_none()
-    }));
+    );
+    assert!(
+        parameters
+            .pointer("/properties/entries/items/properties/description")
+            .is_none()
+    );
 
     Ok(())
 }

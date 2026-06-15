@@ -34,6 +34,7 @@ use crate::session::tests::make_session_and_context;
 use crate::session::turn_context::TurnContext;
 use crate::tools::handlers::ToolSearchHandlerCache;
 use crate::tools::handlers::multi_agents_spec::MULTI_AGENT_V1_NAMESPACE;
+use crate::tools::handlers::request_plugin_install_spec::create_request_plugin_installs_tool_for_tui;
 use crate::tools::router::ToolRouter;
 use crate::tools::router::ToolRouterParams;
 use crate::tools::router::ToolSuggestCandidates;
@@ -861,6 +862,7 @@ async fn request_plugin_install_requires_all_discovery_features() {
         plan.assert_visible_lacks(&[
             "list_available_plugins_to_install",
             "request_plugin_install",
+            "request_plugin_installs",
         ]);
     }
 
@@ -887,6 +889,7 @@ async fn request_plugin_install_requires_all_discovery_features() {
         plan.assert_visible_lacks(&[
             "list_available_plugins_to_install",
             "request_plugin_install",
+            "request_plugin_installs",
         ]);
     }
 
@@ -905,8 +908,18 @@ async fn request_plugin_install_requires_all_discovery_features() {
     .await;
     enabled.assert_visible_contains(&[
         "list_available_plugins_to_install",
-        "request_plugin_install",
+        "request_plugin_installs",
     ]);
+    enabled.assert_visible_lacks(&["request_plugin_install"]);
+    enabled.assert_registered_contains(&[
+        "list_available_plugins_to_install",
+        "request_plugin_install",
+        "request_plugin_installs",
+    ]);
+    assert_eq!(
+        enabled.exposure("request_plugin_install"),
+        ToolExposure::Hidden
+    );
 }
 
 #[tokio::test]
@@ -928,9 +941,33 @@ async fn request_plugin_install_stays_visible_without_tool_search() {
 
     plan.assert_visible_contains(&[
         "list_available_plugins_to_install",
-        "request_plugin_install",
+        "request_plugin_installs",
     ]);
-    plan.assert_visible_lacks(&["tool_search"]);
+    plan.assert_visible_lacks(&["request_plugin_install", "tool_search"]);
+    plan.assert_registered_contains(&["request_plugin_install"]);
+}
+
+#[tokio::test]
+async fn request_plugin_installs_uses_single_entry_schema_for_tui() {
+    let plan = probe_with(
+        |turn| {
+            turn.app_server_client_name = Some("codex-tui".to_string());
+            set_features(
+                turn,
+                &[Feature::ToolSuggest, Feature::Apps, Feature::Plugins],
+            );
+        },
+        ToolPlanInputs {
+            tool_suggest_candidates: Some(plugin_candidates(ToolSuggestPresentation::ListTool)),
+            ..ToolPlanInputs::default()
+        },
+    )
+    .await;
+
+    assert_eq!(
+        plan.visible_spec("request_plugin_installs"),
+        &create_request_plugin_installs_tool_for_tui(ToolSuggestPresentation::ListTool),
+    );
 }
 
 #[tokio::test]
@@ -954,15 +991,21 @@ async fn request_plugin_install_description_refers_to_recommended_plugins_hint()
     let ToolSpec::Function(ResponsesApiTool {
         description: request_description,
         ..
-    }) = plan.visible_spec("request_plugin_install")
+    }) = plan.visible_spec("request_plugin_installs")
     else {
-        panic!("expected request_plugin_install function spec");
+        panic!("expected request_plugin_installs function spec");
     };
     assert!(request_description.contains("developer `<recommended_plugins>` list"));
     assert!(!request_description.contains("list_available_plugins_to_install"));
     assert!(!request_description.contains("github"));
     plan.assert_visible_lacks(&["list_available_plugins_to_install"]);
     plan.assert_registered_lacks(&["list_available_plugins_to_install"]);
+    plan.assert_visible_lacks(&["request_plugin_install"]);
+    plan.assert_registered_contains(&["request_plugin_install", "request_plugin_installs"]);
+    assert_eq!(
+        plan.exposure("request_plugin_install"),
+        ToolExposure::Hidden
+    );
 }
 
 #[tokio::test]
