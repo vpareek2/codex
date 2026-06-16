@@ -9,6 +9,11 @@ build = "build.rs"
 name = "codex"
 path = "src/main.rs"
 
+[[bin]]
+name = "vpcodex"
+path = "src/main.rs"
+test = false
+
 [lib]
 name = "codex_cli"
 path = "src/lib.rs"
@@ -40,6 +45,7 @@ codex-execpolicy = { workspace = true }
 codex-features = { workspace = true }
 codex-git-utils = { workspace = true }
 codex-install-context = { workspace = true }
+codex-hooks = { workspace = true }
 codex-login = { workspace = true }
 codex-memories-write = { workspace = true }
 codex-mcp = { workspace = true }

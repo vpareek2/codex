@@ -56,6 +56,7 @@ mod remote_control_cmd;
 #[cfg(target_os = "windows")]
 mod sandbox_setup;
 mod state_db_recovery;
+mod vpcodex;
 #[cfg(not(windows))]
 mod wsl_paths;
 
@@ -208,6 +209,10 @@ enum Subcommand {
 
     /// Inspect feature flags.
     Features(FeaturesCli),
+
+    /// Internal: record one vpcodex hook event from stdin.
+    #[clap(hide = true, name = "trace-hook")]
+    TraceHook,
 }
 
 #[derive(Debug, Parser)]
@@ -968,6 +973,14 @@ async fn cli_main(arg0_paths: Arg0DispatchPaths) -> anyhow::Result<()> {
         subcommand,
     } = MultitoolCli::parse();
 
+    if matches!(subcommand, Some(Subcommand::TraceHook)) {
+        return vpcodex::run_trace_hook();
+    }
+
+    if vpcodex::is_vpcodex_process() {
+        vpcodex::bootstrap()?;
+    }
+
     // Fold --enable/--disable into config overrides so they flow to all subcommands.
     let toggle_overrides = feature_toggles.to_overrides()?;
     root_config_overrides.raw_overrides.extend(toggle_overrides);
@@ -1626,6 +1639,7 @@ async fn cli_main(arg0_paths: Arg0DispatchPaths) -> anyhow::Result<()> {
                 disable_feature_in_config(&feature).await?;
             }
         },
+        Some(Subcommand::TraceHook) => unreachable!("trace-hook returns before normal dispatch"),
     }
 
     Ok(())
@@ -1652,6 +1666,7 @@ fn profile_v2_for_subcommand<'a>(
         | Subcommand::Debug(DebugCommand {
             subcommand: DebugSubcommand::PromptInput(_),
         }) => Ok(Some(profile_v2)),
+        Subcommand::TraceHook => Ok(None),
         _ => anyhow::bail!(
             "--profile only applies to runtime commands and `codex mcp`: `codex`, `codex exec`, `codex review`, `codex resume`, `codex archive`, `codex delete`, `codex unarchive`, `codex fork`, `codex mcp`, `codex sandbox`, and `codex debug prompt-input`."
         ),
@@ -2108,6 +2123,7 @@ fn unsupported_subcommand_name_for_strict_config(
         Some(Subcommand::ResponsesApiProxy(_)) => Some("responses-api-proxy"),
         Some(Subcommand::StdioToUds(_)) => Some("stdio-to-uds"),
         Some(Subcommand::Features(_)) => Some("features"),
+        Some(Subcommand::TraceHook) => Some("trace-hook"),
     }
 }
 

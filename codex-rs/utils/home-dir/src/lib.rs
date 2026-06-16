@@ -1,6 +1,9 @@
 use codex_utils_absolute_path::AbsolutePathBuf;
 use dirs::home_dir;
+use std::ffi::OsStr;
 use std::path::PathBuf;
+
+const VPCODEX_HOME: &str = "/Users/veer/Master/lib/vpcodex/.vpcodex";
 
 /// Returns the path to the Codex configuration directory, which can be
 /// specified by the `CODEX_HOME` environment variable. If not set, defaults to
@@ -14,10 +17,14 @@ pub fn find_codex_home() -> std::io::Result<AbsolutePathBuf> {
     let codex_home_env = std::env::var("CODEX_HOME")
         .ok()
         .filter(|val| !val.is_empty());
-    find_codex_home_from_env(codex_home_env.as_deref())
+    let argv0 = std::env::args_os().next();
+    find_codex_home_from_env_and_argv0(codex_home_env.as_deref(), argv0.as_deref())
 }
 
-fn find_codex_home_from_env(codex_home_env: Option<&str>) -> std::io::Result<AbsolutePathBuf> {
+fn find_codex_home_from_env_and_argv0(
+    codex_home_env: Option<&str>,
+    argv0: Option<&OsStr>,
+) -> std::io::Result<AbsolutePathBuf> {
     // Honor the `CODEX_HOME` environment variable when it is set to allow users
     // (and tests) to override the default location.
     match codex_home_env {
@@ -50,26 +57,39 @@ fn find_codex_home_from_env(codex_home_env: Option<&str>) -> std::io::Result<Abs
             }
         }
         None => {
-            let mut p = home_dir().ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::NotFound,
-                    "Could not find home directory",
-                )
-            })?;
-            p.push(".codex");
+            let p = if is_vpcodex_argv0(argv0) {
+                PathBuf::from(VPCODEX_HOME)
+            } else {
+                let mut p = home_dir().ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        "Could not find home directory",
+                    )
+                })?;
+                p.push(".codex");
+                p
+            };
             AbsolutePathBuf::from_absolute_path(p)
         }
     }
 }
 
+fn is_vpcodex_argv0(argv0: Option<&OsStr>) -> bool {
+    argv0
+        .and_then(|argv0| std::path::Path::new(argv0).file_stem())
+        .is_some_and(|stem| stem == "vpcodex")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::find_codex_home_from_env;
+    use super::VPCODEX_HOME;
+    use super::find_codex_home_from_env_and_argv0;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use dirs::home_dir;
     use pretty_assertions::assert_eq;
     use std::fs;
     use std::io::ErrorKind;
+    use std::path::PathBuf;
     use tempfile::TempDir;
 
     #[test]
@@ -80,7 +100,8 @@ mod tests {
             .to_str()
             .expect("missing codex home path should be valid utf-8");
 
-        let err = find_codex_home_from_env(Some(missing_str)).expect_err("missing CODEX_HOME");
+        let err = find_codex_home_from_env_and_argv0(Some(missing_str), Some("vpcodex".as_ref()))
+            .expect_err("missing CODEX_HOME");
         assert_eq!(err.kind(), ErrorKind::NotFound);
         assert!(
             err.to_string().contains("CODEX_HOME"),
@@ -97,7 +118,8 @@ mod tests {
             .to_str()
             .expect("file codex home path should be valid utf-8");
 
-        let err = find_codex_home_from_env(Some(file_str)).expect_err("file CODEX_HOME");
+        let err = find_codex_home_from_env_and_argv0(Some(file_str), Some("vpcodex".as_ref()))
+            .expect_err("file CODEX_HOME");
         assert_eq!(err.kind(), ErrorKind::InvalidInput);
         assert!(
             err.to_string().contains("not a directory"),
@@ -113,7 +135,8 @@ mod tests {
             .to_str()
             .expect("temp codex home path should be valid utf-8");
 
-        let resolved = find_codex_home_from_env(Some(temp_str)).expect("valid CODEX_HOME");
+        let resolved = find_codex_home_from_env_and_argv0(Some(temp_str), Some("vpcodex".as_ref()))
+            .expect("valid CODEX_HOME");
         let expected = temp_home
             .path()
             .canonicalize()
@@ -124,11 +147,38 @@ mod tests {
 
     #[test]
     fn find_codex_home_without_env_uses_default_home_dir() {
-        let resolved =
-            find_codex_home_from_env(/*codex_home_env*/ None).expect("default CODEX_HOME");
+        let resolved = find_codex_home_from_env_and_argv0(
+            /*codex_home_env*/ None,
+            Some("codex".as_ref()),
+        )
+        .expect("default CODEX_HOME");
         let mut expected = home_dir().expect("home dir");
         expected.push(".codex");
         let expected = AbsolutePathBuf::from_absolute_path(expected).expect("absolute home");
+        assert_eq!(resolved, expected);
+    }
+
+    #[test]
+    fn find_codex_home_without_env_uses_vpcodex_home_for_vpcodex() {
+        let resolved = find_codex_home_from_env_and_argv0(
+            /*codex_home_env*/ None,
+            Some("vpcodex".as_ref()),
+        )
+        .expect("vpcodex CODEX_HOME");
+        let expected = AbsolutePathBuf::from_absolute_path(PathBuf::from(VPCODEX_HOME))
+            .expect("absolute vpcodex home");
+        assert_eq!(resolved, expected);
+    }
+
+    #[test]
+    fn find_codex_home_without_env_uses_vpcodex_home_for_path_to_vpcodex() {
+        let resolved = find_codex_home_from_env_and_argv0(
+            /*codex_home_env*/ None,
+            Some("/tmp/vpcodex".as_ref()),
+        )
+        .expect("vpcodex CODEX_HOME");
+        let expected = AbsolutePathBuf::from_absolute_path(PathBuf::from(VPCODEX_HOME))
+            .expect("absolute vpcodex home");
         assert_eq!(resolved, expected);
     }
 }
