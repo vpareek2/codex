@@ -25,6 +25,7 @@ pub(crate) enum RuntimeCommand {
     ToolResponse { id: String, result: JsonValue },
     ToolError { id: String, error_text: String },
     TimeoutFired { id: u64 },
+    ObservePendingFrontier,
     Terminate,
 }
 
@@ -36,6 +37,7 @@ pub(crate) enum PendingRuntimeMode {
 
 #[derive(Debug)]
 pub(crate) enum RuntimeControlCommand {
+    Continue,
     Resume,
     Terminate,
 }
@@ -245,6 +247,7 @@ fn run_runtime(
                     return;
                 }
             }
+            RuntimeCommand::ObservePendingFrontier => {}
         }
 
         scope.perform_microtask_checkpoint();
@@ -285,6 +288,7 @@ fn next_runtime_command(
         match pending_mode {
             PendingRuntimeMode::Continue => return command_rx.recv().ok(),
             PendingRuntimeMode::PauseUntilResumed => match control_rx.recv().ok()? {
+                RuntimeControlCommand::Continue => return command_rx.recv().ok(),
                 RuntimeControlCommand::Resume => continue,
                 RuntimeControlCommand::Terminate => return Some(RuntimeCommand::Terminate),
             },
